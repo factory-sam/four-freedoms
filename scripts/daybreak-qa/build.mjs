@@ -43,6 +43,20 @@ for (const file of ["app", "components", "lib", "scripts/daybreak-qa"].flatMap((
   }
 }
 
+function mockBinding(name, isSchema) {
+  const value = `qaValue(${JSON.stringify(name)}, ${isSchema})`;
+  if (!/^compute(?:Location|Time|Health)Summary$/.test(name)) {
+    return `export const ${name} = ${value};`;
+  }
+  return `export function ${name}(...args) {
+    const pathname = globalThis.__qaPath?.split("?")[0] ?? "";
+    if (/^\\/(location|time|health)\\//.test(pathname) && !pathname.endsWith("/overview")) {
+      throw new Error("${name} must not run on " + pathname);
+    }
+    return ${value}(...args);
+  }`;
+}
+
 const plugin = {
   name: "isolated-daybreak-fixtures",
   setup(build) {
@@ -78,10 +92,7 @@ const plugin = {
       contents:
         `import { qaValue } from ${JSON.stringify(path.join(here, "fixtures.mjs"))};\n` +
         [...(imports.get(args.path) ?? [])]
-          .map(
-            (name) =>
-              `export const ${name} = qaValue(${JSON.stringify(name)}, ${args.path.endsWith("/schema")});`,
-          )
+          .map((name) => mockBinding(name, args.path.endsWith("/schema")))
           .join("\n"),
       resolveDir: root,
       loader: "js",
