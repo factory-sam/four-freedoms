@@ -81,7 +81,7 @@
       "budget": 24,
       "owner": "samfitz13",
       "priority": "P2",
-      "status": "open",
+      "status": "closed",
       "summary": "Function 'IsoOptionsPanel' has 24 independent paths, above the limit of 20.",
       "plan": "Extract named presentation and view-model helpers; retain empty, error, keyboard and financial display regression coverage."
     },
@@ -363,7 +363,7 @@
       "budget": 708,
       "owner": "samfitz13",
       "priority": "P2",
-      "status": "open",
+      "status": "closed",
       "summary": "Source module has 708 physical lines, above the limit of 500.",
       "plan": "Extract cohesive domain modules or fixture/test builders while preserving current exports, scenario coverage and household/data semantics."
     },

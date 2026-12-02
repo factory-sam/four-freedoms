@@ -5,7 +5,6 @@ import { listInvestmentSnapshots } from "@/lib/db/queries/investment-snapshots";
 import { Money } from "@/components/freedoms/money";
 import { titleCaseSubtype } from "@/lib/freedoms/account-subtypes";
 import { AccountEditLauncher } from "./account-edit-launcher";
-import { IsoOptionsLauncher } from "./iso-options-panel";
 import { NewAccountLauncher } from "./new-account-launcher";
 import { InvestmentSnapshotPanel } from "./investment-snapshots";
 
@@ -100,12 +99,12 @@ export async function FinancialAccountsTab({
                       </span>
                       <span className="flex items-center gap-3">
                         {isIsoAccount ? (
-                          <IsoOptionsLauncher
-                            accountName={a.name}
-                            accountId={a.id}
-                            currency={a.currency}
-                            summary={isoSummary}
-                          />
+                          <Link
+                            href={`/financial/income?view=equity#equity-${encodeURIComponent(a.id)}`}
+                            className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                          >
+                            View equity
+                          </Link>
                         ) : null}
                         <AccountEditLauncher account={a} />
                       </span>
