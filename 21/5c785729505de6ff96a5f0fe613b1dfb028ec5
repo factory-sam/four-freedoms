@@ -1,0 +1,35 @@
+app/(app)/[freedom]/_financial/accounts-actions.ts
+  s_b11c4ecf220e69::t_413be82b6e73e9 14-17,306-307,312-316,320,326-330,336-347,349,357,362,375-378,381-382,478-479
+app/(app)/[freedom]/_financial/income.tsx
+  s_b11c4ecf220e69::t_6301fcd9b3d6e6 211-212
+docs/maintenance/debt.json
+  s_b11c4ecf220e69::t_c0edf5d8ec125e 189,193,308,311-312
+lib/db/queries/iso-option-exercises.ts
+  s_b11c4ecf220e69::t_9f395716541c4c 1-139
+lib/db/queries/iso-options.ts
+  s_b11c4ecf220e69::t_ae85b5331eaff9 16-24,58,78,92-96,114-116,121-123,135-200,268-277,280-281,291
+lib/freedoms/iso-option-math.ts
+  s_b11c4ecf220e69::t_a3b881e9b2b52c 1-101
+lib/freedoms/types.ts
+  s_b11c4ecf220e69::t_9c79c79e2ad14f 6,18-32
+scripts/daybreak-qa/archive-check.mjs
+  s_b11c4ecf220e69::t_e58d8e4c6f3cb3 8,60,105,435,440
+scripts/daybreak-qa/iso-calculations.mjs
+  s_b11c4ecf220e69::t_b0619269ee050c 1-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "215c785729505de6ff96a5f0fe613b1dfb028ec5",
+  "prompts": {},
+  "sessions": {
+    "s_b11c4ecf220e69": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "f7d76b65-066f-48e8-9bc0-d8c0e17b7f75",
+        "model": "unknown"
+      },
+      "human_author": "Sam Fitzgerald <sam@factory.ai>"
+    }
+  }
+}
