@@ -1,0 +1,21 @@
+app/(app)/[freedom]/workspace.tsx
+  s_cdff76e47e8b90::t_fb2b4dba9a9b47 13,123-126,132,134-135,156-159,165,167-168,185-188,194,196-197,222-227
+scripts/daybreak-qa/build.mjs
+  s_cdff76e47e8b90::t_878c8aebc637ca 46-59,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c56ed9f6e6a025ee8af4dadcc64865400718b088",
+  "prompts": {},
+  "sessions": {
+    "s_cdff76e47e8b90": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "d5cc5d86-1dd6-4a73-aabb-0000d50facbd",
+        "model": "unknown"
+      },
+      "human_author": "Sam Fitzgerald <sam@factory.ai>"
+    }
+  }
+}
