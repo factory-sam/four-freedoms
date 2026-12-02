@@ -10,6 +10,7 @@ import { freedomModules } from "@/lib/freedoms";
 import { computeFinancialOverview } from "@/lib/freedoms/financial-overview";
 import { computeLocationSummary } from "@/lib/freedoms/location-summary";
 import { computeTimeSummary } from "@/lib/freedoms/time-summary";
+import { ensureTimeSeeded } from "@/lib/freedoms/time-seed";
 import { computeHealthSummary } from "@/lib/freedoms/health-summary";
 import { getBaseCurrency } from "@/lib/freedoms/financial-settings";
 import { computeCorrespondences, type Correspondence } from "@/lib/correspondences";
@@ -119,19 +120,19 @@ export default async function FreedomWorkspace({
 
   if (freedom === "location") {
     const active: LocationTab = tab && isLocationTab(tab) ? tab : "overview";
-    const [data, xrefs] = await Promise.all([
-      computeLocationSummary(householdId),
-      active === "overview" ? crossRefs(householdId, freedom) : Promise.resolve([]),
-    ]);
+    const overview =
+      active === "overview"
+        ? await Promise.all([computeLocationSummary(householdId), crossRefs(householdId, freedom)])
+        : null;
     return (
       <section className="flex flex-col gap-8">
         <BackLink />
         <LocationTabNav active={active} />
         {active !== "overview" ? <h1 className="sr-only">Location · {active}</h1> : null}
-        {active === "overview" ? (
+        {overview ? (
           <>
-            <LocationOverview meta={meta} data={data} householdId={householdId} />
-            <FreedomCrossRefs rows={xrefs} />
+            <LocationOverview meta={meta} data={overview[0]} householdId={householdId} />
+            <FreedomCrossRefs rows={overview[1]} />
           </>
         ) : active === "home" ? (
           <LocationHomeTab householdId={householdId} />
@@ -152,19 +153,19 @@ export default async function FreedomWorkspace({
 
   if (freedom === "time") {
     const active: TimeTab = tab && isTimeTab(tab) ? tab : "overview";
-    const [data, xrefs] = await Promise.all([
-      computeTimeSummary(householdId),
-      active === "overview" ? crossRefs(householdId, freedom) : Promise.resolve([]),
-    ]);
+    const overview =
+      active === "overview"
+        ? await Promise.all([computeTimeSummary(householdId), crossRefs(householdId, freedom)])
+        : await prepareTimeTab(householdId);
     return (
       <section className="flex flex-col gap-8">
         <BackLink />
         <TimeTabNav active={active} />
         {active !== "overview" ? <h1 className="sr-only">Time · {active}</h1> : null}
-        {active === "overview" ? (
+        {overview ? (
           <>
-            <TimeOverview meta={meta} data={data} householdId={householdId} />
-            <FreedomCrossRefs rows={xrefs} />
+            <TimeOverview meta={meta} data={overview[0]} householdId={householdId} />
+            <FreedomCrossRefs rows={overview[1]} />
           </>
         ) : active === "agenda" ? (
           <TimeAgendaTab householdId={householdId} view={view} />
@@ -181,19 +182,19 @@ export default async function FreedomWorkspace({
 
   if (freedom === "health") {
     const active: HealthTab = tab && isHealthTab(tab) ? tab : "overview";
-    const [data, xrefs] = await Promise.all([
-      computeHealthSummary(householdId),
-      active === "overview" ? crossRefs(householdId, freedom) : Promise.resolve([]),
-    ]);
+    const overview =
+      active === "overview"
+        ? await Promise.all([computeHealthSummary(householdId), crossRefs(householdId, freedom)])
+        : null;
     return (
       <section className="flex flex-col gap-8">
         <BackLink />
         <HealthTabNav active={active} />
         {active !== "overview" ? <h1 className="sr-only">Health · {active}</h1> : null}
-        {active === "overview" ? (
+        {overview ? (
           <>
-            <HealthOverview meta={meta} data={data} householdId={householdId} />
-            <FreedomCrossRefs rows={xrefs} />
+            <HealthOverview meta={meta} data={overview[0]} householdId={householdId} />
+            <FreedomCrossRefs rows={overview[1]} />
           </>
         ) : active === "training" ? (
           <HealthTrainingTab householdId={householdId} />
@@ -216,6 +217,12 @@ export default async function FreedomWorkspace({
   }
 
   notFound();
+}
+
+async function prepareTimeTab(householdId: string): Promise<null> {
+  // Direct tab visits need the initialization normally done by the summary.
+  await ensureTimeSeeded(householdId);
+  return null;
 }
 
 function BackLink() {
