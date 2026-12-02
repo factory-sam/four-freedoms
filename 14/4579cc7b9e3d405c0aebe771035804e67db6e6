@@ -1,0 +1,43 @@
+.impeccable.md
+  s_b11c4ecf220e69::t_ccecbd861e6eee 82-95
+app/(app)/[freedom]/_financial/accounts.tsx
+  s_b11c4ecf220e69::t_247cdaf72d18e6 102-107
+app/(app)/[freedom]/_financial/income-equity.tsx
+  s_b11c4ecf220e69::t_5afd808961bb88 1-222
+app/(app)/[freedom]/_financial/income-grid.tsx
+  s_b11c4ecf220e69::t_4a4ca984a8f5a2 3-5,7,11-18,32-33,35-68,70-71,73-76,85,94,96-101,103-139
+app/(app)/[freedom]/_financial/income.tsx
+  s_b11c4ecf220e69::t_f96f4e46bc3b68 3,8,10,12-15,21,26,28-32,34-35,39-46,49-60,62-78,80-100,105-106,108-112,114,116-120,122-124,126-157,162-164,166,168-169,171,173-177,179-197,199-204,206-215
+app/(app)/[freedom]/_financial/iso-option-forms.tsx
+  s_b11c4ecf220e69::t_18926291c210f0 1-404
+app/(app)/[freedom]/_financial/iso-options-panel.tsx
+  s_b11c4ecf220e69::t_a3787d72261652 3,5,8-14,20-21,23,25,27-57,59-63,66-92,94,98,101,105,107-137,139-154,156,158,163-164,170
+app/(app)/[freedom]/workspace.tsx
+  s_b11c4ecf220e69::t_e136071e3afb01 101
+docs/maintenance/debt.json
+  s_b11c4ecf220e69::t_d6d99a4356dceb 84,366
+lib/db/queries/iso-options.ts
+  s_b11c4ecf220e69::t_ca63e4f2de8b37 277,284-288,292,315,341-361
+lib/db/queries/types.ts
+  s_b11c4ecf220e69::t_89e8234ba60710 128,143
+scripts/daybreak-qa/fixtures.mjs
+  s_b11c4ecf220e69::t_544d034e40b7ca 442
+scripts/daybreak-qa/iso-calculations.mjs
+  s_b11c4ecf220e69::t_34770be665351d 60-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "144579cc7b9e3d405c0aebe771035804e67db6e6",
+  "prompts": {},
+  "sessions": {
+    "s_b11c4ecf220e69": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "f7d76b65-066f-48e8-9bc0-d8c0e17b7f75",
+        "model": "unknown"
+      },
+      "human_author": "Sam Fitzgerald <sam@factory.ai>"
+    }
+  }
+}
