@@ -83,19 +83,14 @@ export function exerciseFits(
 export function exercisePosition(
   exercises: { shares: number; exercisePrice: string | null }[],
   totalShares: number,
-  vested: number,
   strike: number,
 ) {
   let exercisedShares = 0;
   let exerciseCost = 0;
-  let ownedUnvestedCost = 0;
   for (const exercise of exercises) {
     const price = exercise.exercisePrice === null ? strike : Number(exercise.exercisePrice);
     exerciseCost += exercise.shares * price;
-    const next = Math.min(totalShares, exercisedShares + exercise.shares);
-    // Assign vesting to the earliest lots first.
-    ownedUnvestedCost += (next - Math.max(exercisedShares, Math.min(vested, next))) * price;
-    exercisedShares = next;
+    exercisedShares += exercise.shares;
   }
-  return { exercisedShares, exerciseCost, ownedUnvestedCost };
+  return { exercisedShares: Math.min(totalShares, exercisedShares), exerciseCost };
 }

@@ -341,7 +341,7 @@ function GrantRow({
         <dl className="grid gap-2 sm:grid-cols-4">
           <MiniKv label="Owned unvested" value={grant.ownedUnvestedShares.toLocaleString()} />
           <MiniKv
-            label="Owned value"
+            label="Owned vested value"
             value={
               <Money value={grant.exercisedShareValue} currency={currency} fractionDigits={0} />
             }
