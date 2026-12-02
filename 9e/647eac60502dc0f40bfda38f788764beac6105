@@ -1,0 +1,33 @@
+app/(app)/[freedom]/_financial/statements-accounts-table.tsx
+  s_b11c4ecf220e69::t_a75ec8e96e44a8 1-155
+app/(app)/[freedom]/_financial/statements-edit-modal.tsx
+  s_b11c4ecf220e69::t_f571d8260c9ed4 117-119
+app/(app)/[freedom]/_financial/statements.tsx
+  s_b11c4ecf220e69::t_63f8f523f6507b 4,7,10,33-34,36-54,59,75-76,111,135-147,150
+app/(app)/[freedom]/_financial/types.ts
+  s_b11c4ecf220e69::t_380f30581b8176 35
+lib/freedoms/financial-statements.ts
+  s_b11c4ecf220e69::t_6cbea4cbef3e0f 17,46-47,58-59,62-63,69-71,108,241-248,253,255-256,258-266,272-275,286,315,318,320
+lib/freedoms/types.ts
+  s_b11c4ecf220e69::t_49195b7026df77 246-247
+scripts/daybreak-qa/archive-check.mjs
+  s_b11c4ecf220e69::t_e6fc941eaac240 9,47,105,115,117,440-445,450
+scripts/daybreak-qa/statements-check.mjs
+  s_b11c4ecf220e69::t_7920c4afb839f0 1-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e647eac60502dc0f40bfda38f788764beac6105",
+  "prompts": {},
+  "sessions": {
+    "s_b11c4ecf220e69": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "f7d76b65-066f-48e8-9bc0-d8c0e17b7f75",
+        "model": "unknown"
+      },
+      "human_author": "Sam Fitzgerald <sam@factory.ai>"
+    }
+  }
+}
