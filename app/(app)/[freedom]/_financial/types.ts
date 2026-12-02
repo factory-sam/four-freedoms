@@ -32,6 +32,7 @@ export type EditableRow = {
   employeeContribution: number;
   employerMatch: number;
   isDerived?: boolean;
+  needsValuation?: boolean;
 };
 
 export type DerivedFiDefaults = Omit<DerivedFiInputs, "latestMonth">;

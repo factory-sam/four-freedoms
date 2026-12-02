@@ -243,6 +243,8 @@ export interface AccountStatementRow {
   accountName: string;
   isArchived?: boolean;
   carriedFromMonth?: string;
+  vestedEquity?: "priced" | "unpriced";
+  gainUnavailable?: boolean;
   type: AccountType;
   subtype: string | null;
   currency: string;

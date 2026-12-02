@@ -379,17 +379,6 @@
       "plan": "Extract cohesive domain modules or fixture/test builders while preserving current exports, scenario coverage and household/data semantics."
     },
     {
-      "id": "DEBT-033",
-      "kind": "lines",
-      "path": "app/(app)/[freedom]/_financial/statements.tsx",
-      "budget": 508,
-      "owner": "samfitz13",
-      "priority": "P2",
-      "status": "open",
-      "summary": "Source module has 508 physical lines, above the limit of 500.",
-      "plan": "Extract cohesive domain modules or fixture/test builders while preserving current exports, scenario coverage and household/data semantics."
-    },
-    {
       "id": "DEBT-034",
       "kind": "lines",
       "path": "lib/db/queries/financial.ts",

@@ -6,6 +6,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { verifyIsoCalculations } from "./iso-calculations.mjs";
+import { verifyStatementsPage } from "./statements-check.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(path.join(root, "package.json"));
@@ -43,6 +44,7 @@ function matches(f,r){
  if(f.op==="and")return f.args.every(a=>matches(a,r));
  if(f.op==="or")return f.args.some(a=>matches(a,r));
  if(f.sql && f.strings.join("").includes("any"))return f.values[1].includes(val(f.values[0],r));
+ if(f.sql && f.strings.join("").endsWith(" is not null"))return val(f.values[0],r)!=null;
  const a=val(f.a,r),b=val(f.b,r);
  if(f.op==="eq")return a===b;
  if(f.op==="lt")return a<b;
@@ -100,7 +102,7 @@ await esbuild.build({
       export * from "./lib/db/queries/investment-snapshots";
       export * from "./lib/db/queries/iso-options";
       export * from "./lib/freedoms/financial-derived";
-      export {computeMonthlyRollup} from "./lib/freedoms/financial-statements";
+      export {computeMonthlyRollup,getCompositionHistory} from "./lib/freedoms/financial-statements";
       export {getHouseholdFiPlan} from "./lib/freedoms/fi-plan-server";
       export {archiveAccount,addIsoOptionValuation,addIsoOptionExercise,updateIsoOptionGrant} from "./app/(app)/[freedom]/_financial/accounts-actions";
       export {addTransaction,addTransfer} from "./app/(app)/[freedom]/_financial/cashflow-actions";
@@ -110,7 +112,9 @@ await esbuild.build({
       export {FI_PLANNING_DEFAULTS,EMPTY_ALLOCATION} from "./lib/freedoms/constants";
       import {renderToStaticMarkup} from "react-dom/server";
       import {FiPlanFields} from "./app/(app)/[freedom]/_financial/fi-plan-fields";
+      import {FinancialStatementsTab} from "./app/(app)/[freedom]/_financial/statements";
       export function renderFiFields(view){return renderToStaticMarkup(<FiPlanFields view={view} portfolio={true} />)}
+      export async function renderStatements(props){return renderToStaticMarkup(await FinancialStatementsTab(props))}
     `,
     resolveDir: root,
     loader: "tsx",
@@ -433,10 +437,16 @@ assert.equal(
   true,
 );
 await verifyIsoCalculations({ api, state, householdId, account, form });
+const statementPages = await verifyStatementsPage({ api, state, month, last });
+if (process.argv[2]) {
+  for (const [name, html] of Object.entries(statementPages)) {
+    fs.writeFileSync(path.join(process.argv[2], `statements-${name}.html`), html);
+  }
+}
 console.log(
   JSON.stringify({
     passed: true,
     scope:
-      "Archive action, financial history, ISO calculations and write guards with disconnected ORM; not authenticated E2E",
+      "Statements rendering, archive action, financial history, ISO calculations and write guards with disconnected ORM; not authenticated E2E",
   }),
 );
