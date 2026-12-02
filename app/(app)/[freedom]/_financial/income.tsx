@@ -198,6 +198,12 @@ function IsoCompensationSection({
   iso: IsoOptionYearCompensation;
   currency: string;
 }) {
+  const latestMonth = iso.monthly.at(-1);
+  const latestMonthLabel = latestMonth
+    ? new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(
+        new Date(`${latestMonth.month}T00:00:00Z`),
+      )
+    : null;
   return (
     <section className="daybreak-panel flex flex-col gap-6 p-6">
       <div className="flex flex-col gap-2">
@@ -209,7 +215,8 @@ function IsoCompensationSection({
         </h3>
         <p className="max-w-2xl text-sm text-[color:var(--color-ink-soft)]">
           Estimated non-cash compensation from ISO vesting, using the latest valuation available at
-          each month’s close. It is separate from paystub gross and net income.
+          each month’s close, or today for the current month. It is separate from paystub gross and
+          net income.
         </p>
       </div>
 
@@ -227,9 +234,9 @@ function IsoCompensationSection({
 
       <section className="grid gap-6 sm:grid-cols-3">
         <TinySeries
-          label="Monthly ISO comp"
+          label={latestMonthLabel ? `Monthly ISO comp · ${latestMonthLabel}` : "Monthly ISO comp"}
           values={iso.monthly.map((m) => m.compensation)}
-          end={<Money value={iso.monthly.at(-1)?.compensation ?? 0} currency={currency} compact />}
+          end={<Money value={latestMonth?.compensation ?? null} currency={currency} compact />}
         />
         <TinySeries
           label="Vested shares"
@@ -274,7 +281,7 @@ function IsoCompensationSection({
                 value={grant.ownedUnvestedShares.toLocaleString()}
               />
               <IsoLedgerCell
-                label="Owned value"
+                label="Owned vested value"
                 value={
                   <Money value={grant.exercisedShareValue} currency={currency} fractionDigits={0} />
                 }

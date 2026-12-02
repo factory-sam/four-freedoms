@@ -139,10 +139,9 @@ export async function listIsoOptionSummaries(
         const vested = vestedShares(grant, employer, asOf);
         const grantExercises = exercisesByGrant.get(grant.id) ?? [];
         const strikePrice = toNumber(grant.strikePrice);
-        const { exercisedShares, exerciseCost, ownedUnvestedCost } = exercisePosition(
+        const { exercisedShares, exerciseCost } = exercisePosition(
           grantExercises,
           totalShares,
-          vested,
           strikePrice,
         );
         const ownedVestedShares = Math.min(exercisedShares, vested);
@@ -160,8 +159,7 @@ export async function listIsoOptionSummaries(
             : 0;
         const optionIntrinsicValue =
           price === null ? 0 : outstandingVestedShares * Math.max(0, price - strikePrice);
-        const exercisedShareValue =
-          price === null ? ownedUnvestedCost : ownedVestedShares * price + ownedUnvestedCost;
+        const exercisedShareValue = ownedVestedShares * (price ?? 0);
         const totalValue = optionIntrinsicValue + exercisedShareValue;
         return {
           id: grant.id,
@@ -259,26 +257,21 @@ export async function isoOptionAccountValuesByMonth(
 export async function listIsoOptionCompensationForYear(
   householdId: string,
   year: number,
+  today = new Date().toISOString().slice(0, 10),
 ): Promise<IsoOptionYearCompensation> {
   const months = Array.from(
     { length: 12 },
     (_, i) => `${year}-${String(i + 1).padStart(2, "0")}-01`,
-  );
+  ).filter((month) => month <= today);
   const priorMonth = `${year - 1}-12-01`;
-  const today = new Date().toISOString().slice(0, 10);
-  const asOfDates = [priorMonth, ...months].map((month) => {
+  const snapshotMonths = months.length > 0 ? [priorMonth, ...months] : [];
+  const asOfDates = snapshotMonths.map((month) => {
     const end = monthEndFromMonth(month);
     return end < today ? end : today;
   });
-  const summariesByDate = new Map(
-    await Promise.all(
-      [...new Set(asOfDates)].map(
-        async (date) => [date, await listIsoOptionSummaries(householdId, date)] as const,
-      ),
-    ),
+  const summaries = await Promise.all(
+    asOfDates.map((date) => listIsoOptionSummaries(householdId, date)),
   );
-  const summaries = asOfDates.map((date) => summariesByDate.get(date) ?? []);
-  const yearEndAccounts = summaries.at(-1) ?? [];
 
   const monthly: IsoOptionMonthlyCompensation[] = [];
   for (let i = 0; i < months.length; i++) {
@@ -321,7 +314,7 @@ export async function listIsoOptionCompensationForYear(
     });
   }
 
-  const accounts = yearEndAccounts;
+  const accounts = summaries.at(-1) ?? [];
   return {
     year,
     compensation: monthly.reduce((sum, month) => sum + month.compensation, 0),

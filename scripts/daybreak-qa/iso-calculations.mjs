@@ -52,6 +52,14 @@ export async function verifyIsoCalculations({ api, state, householdId, account, 
     (await api.listIsoOptionCompensationForYear(householdId, 2024)).compensation,
     annual,
   );
+  const partialYear = await api.listIsoOptionCompensationForYear(householdId, 2024, "2024-07-15");
+  assert.equal(partialYear.monthly.length, 7, "Future months do not appear as zeros");
+  assert.equal(partialYear.monthly.at(-1).month, "2024-07-01");
+  assert.equal(partialYear.monthly.at(-1).compensation, 1000);
+  assert.equal(partialYear.compensation, 5000);
+  const futureYear = await api.listIsoOptionCompensationForYear(householdId, 2025, "2024-07-15");
+  assert.deepEqual(futureYear.monthly, []);
+  assert.deepEqual(futureYear.accounts, []);
 
   grant.grantDate = "2024-06-01";
   grant.earlyExerciseAllowed = true;
@@ -64,7 +72,9 @@ export async function verifyIsoCalculations({ api, state, householdId, account, 
   assert.equal((await position("2024-02-28")).vestedShares, 0);
   assert.equal((await position("2024-02-29")).vestedShares, 100);
   assert.equal((await record("2024-02-01", 120, 3)).ok, true);
-  assert.equal((await position("2024-02-01")).exercisedShareValue, 360);
+  const beforeVest = await position("2024-02-01");
+  assert.equal(beforeVest.exerciseCost, 360);
+  assert.equal(beforeVest.totalValue, 0, "No unvested share value even when already exercised");
   assert.equal(
     (await record("2024-11-01", 800)).ok,
     false,
@@ -72,9 +82,15 @@ export async function verifyIsoCalculations({ api, state, householdId, account, 
   );
   assert.equal(
     (await position("2024-02-29")).exercisedShareValue,
-    1060,
-    "100 vested shares at $10 and 20 unvested at $3",
+    1000,
+    "Only 100 vested shares at $10, not the cost of the 20 unvested shares",
   );
+  const mixed = await position("2024-03-31");
+  assert.deepEqual(
+    [mixed.exercisedShareValue, mixed.optionIntrinsicValue, mixed.totalValue],
+    [1200, 640, 1840],
+  );
+  assert.equal((await api.isoOptionAccountValues(householdId, "2024-03-31")).get(accountId), 1840);
   const edit = form({ id: grant.id, label: grant.label, totalShares: 219, strikePrice: 2 });
   assert.equal((await api.updateIsoOptionGrant(null, edit)).ok, false);
   assert.equal((await position("2024-02-29")).totalShares, 1000);
