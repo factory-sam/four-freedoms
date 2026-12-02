@@ -57,6 +57,14 @@ export async function verifyIsoCalculations({ api, state, householdId, account, 
   assert.equal(partialYear.monthly.at(-1).month, "2024-07-01");
   assert.equal(partialYear.monthly.at(-1).compensation, 1000);
   assert.equal(partialYear.compensation, 5000);
+  assert.deepEqual(partialYear.vestingAccountIds, [accountId]);
+  assert.equal(partialYear.monthly.at(-1).unpricedVestedShares, 0);
+  const initialQuote = valuations.shift();
+  const incomplete = await api.listIsoOptionCompensationForYear(householdId, 2024, "2024-07-15");
+  assert.equal(incomplete.monthly[1].unpricedVestedShares, 100);
+  assert.equal(incomplete.monthly.at(-1).unpricedVestedShares, 0);
+  assert.equal(incomplete.compensation, 1000, "Only priced vesting contributes to the subtotal");
+  valuations.unshift(initialQuote);
   const futureYear = await api.listIsoOptionCompensationForYear(householdId, 2025, "2024-07-15");
   assert.deepEqual(futureYear.monthly, []);
   assert.deepEqual(futureYear.accounts, []);

@@ -274,27 +274,22 @@ export async function listIsoOptionCompensationForYear(
   );
 
   const monthly: IsoOptionMonthlyCompensation[] = [];
+  const vestingAccountIds = new Set<string>();
   for (let i = 0; i < months.length; i++) {
     const previous = summaries[i] ?? [];
     const current = summaries[i + 1] ?? [];
     const previousGrants = new Map(
       previous.flatMap((account) => account.grants.map((grant) => [grant.id, grant] as const)),
     );
-    const compensation = current.reduce((accountSum, account) => {
-      const price = account.latestSharePrice ?? account.latestFmv;
-      if (price === null) return accountSum;
-      return (
-        accountSum +
-        account.grants.reduce((grantSum, grant) => {
-          const previousVested = previousGrants.get(grant.id)?.vestedShares ?? 0;
-          const newlyVested = Math.max(0, grant.vestedShares - previousVested);
-          return grantSum + newlyVested * Math.max(0, price - grant.strikePrice);
-        }, 0)
-      );
-    }, 0);
+    const { compensation, unpricedVestedShares } = measureMonthlyVesting(
+      current,
+      previousGrants,
+      vestingAccountIds,
+    );
     monthly.push({
       month: months[i]!,
       compensation,
+      unpricedVestedShares,
       vestedShares: current.reduce((sum, account) => sum + account.vestedShares, 0),
       unvestedShares: current.reduce((sum, account) => sum + account.unvestedShares, 0),
       exercisableShares: current.reduce((sum, account) => sum + account.exercisableShares, 0),
@@ -317,6 +312,7 @@ export async function listIsoOptionCompensationForYear(
   const accounts = summaries.at(-1) ?? [];
   return {
     year,
+    vestingAccountIds: [...vestingAccountIds],
     compensation: monthly.reduce((sum, month) => sum + month.compensation, 0),
     vestedShares: accounts.reduce((sum, account) => sum + account.vestedShares, 0),
     unvestedShares: accounts.reduce((sum, account) => sum + account.unvestedShares, 0),
@@ -340,6 +336,27 @@ export async function listIsoOptionCompensationForYear(
     monthly,
     accounts,
   };
+}
+
+function measureMonthlyVesting(
+  accounts: IsoOptionAccountSummary[],
+  previousGrants: Map<string, { vestedShares: number }>,
+  vestingAccountIds: Set<string>,
+) {
+  let compensation = 0;
+  let unpricedVestedShares = 0;
+  for (const account of accounts) {
+    const price = account.latestSharePrice ?? account.latestFmv;
+    for (const grant of account.grants) {
+      const previousVested = previousGrants.get(grant.id)?.vestedShares ?? 0;
+      const newlyVested = Math.max(0, grant.vestedShares - previousVested);
+      if (newlyVested === 0) continue;
+      vestingAccountIds.add(account.accountId);
+      if (price === null) unpricedVestedShares += newlyVested;
+      else compensation += newlyVested * Math.max(0, price - grant.strikePrice);
+    }
+  }
+  return { compensation, unpricedVestedShares };
 }
 
 function toNumber(n: string | number | null | undefined): number {

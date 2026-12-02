@@ -439,7 +439,7 @@ export function qaValue(name, schema = false) {
     if (name === "currentInvestedBalance") return empty ? 0 : 193800;
     if (name === "cashflowByMonth") return empty ? [] : flow;
     if (name === "listLedger") return { rows: [], nextCursor: null, hasMore: false };
-    if (name === "listIsoOptionCompensationForYear") return { accounts: [], total: 0 };
+    if (name === "listIsoOptionCompensationForYear") return { monthly: [], vestingAccountIds: [] };
     if (["peerAccountsForTransfers", "isoOptionAccountValues"].includes(name)) return new Map();
     if (name === "isIsoOptionAccount") return false;
     if (name === "getDerivedFiInputs") return derived;

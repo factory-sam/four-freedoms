@@ -1,320 +1,218 @@
 import Link from "next/link";
 import { listPaystubsForYear } from "@/lib/db/queries/statements";
-import { toNumber } from "@/lib/db/queries/financial";
+import { listAccounts, toNumber } from "@/lib/db/queries/financial";
 import { listIsoOptionCompensationForYear } from "@/lib/db/queries/iso-options";
 import { PaystubKind } from "@/lib/freedoms/enums";
 import { totalPaystubTaxes } from "@/lib/freedoms/paystub-math";
 import { Money } from "@/components/freedoms/money";
+import { TabNav, TabNavLink } from "@/components/ui/tab-nav";
 import { IncomeGrid } from "./income-grid";
+import { IncomeEquity } from "./income-equity";
 import type { MonthlyIncomeSummary, PaystubRow } from "./types";
-import type { IsoOptionYearCompensation } from "@/lib/db/queries/types";
+
+function incomeHref(view: string, year: number) {
+  return `/financial/income?view=${view}&year=${year}`;
+}
 
 export async function FinancialIncomeTab({
   householdId,
   baseCurrency,
   selectedYear,
+  selectedView,
 }: {
   householdId: string;
   baseCurrency: string;
   selectedYear?: string;
+  selectedView?: string;
 }) {
-  const currentYear = new Date().getUTCFullYear();
-  const year = selectedYear && /^\d{4}$/.test(selectedYear) ? Number(selectedYear) : currentYear;
-  const [paystubs, isoCompensation] = await Promise.all([
+  const today = new Date().toISOString().slice(0, 10);
+  const year =
+    selectedYear && /^\d{4}$/.test(selectedYear) ? Number(selectedYear) : Number(today.slice(0, 4));
+  const view = selectedView === "equity" ? "equity" : "pay";
+  const [paystubs, equity, accounts] = await Promise.all([
     listPaystubsForYear(householdId, year),
-    listIsoOptionCompensationForYear(householdId, year),
+    listIsoOptionCompensationForYear(householdId, year, today),
+    listAccounts(householdId, { includeArchived: true }),
   ]);
   const rows = paystubs.map(toPaystubRow);
-  const monthly = buildMonthly(rows);
   const totals = totalRows(rows);
+  const accountCurrencies = new Map(accounts.map((account) => [account.id, account.currency]));
+  const mixedCurrency = equity.vestingAccountIds.some(
+    (accountId) => accountCurrencies.get(accountId) !== baseCurrency,
+  );
+  const missingPrice = equity.monthly.some((month) => month.unpricedVestedShares > 0);
+  const period = year === Number(today.slice(0, 4)) ? `${year} year to date` : String(year);
+  const recordedPay = rows.filter((row) => row.payDate <= today);
+  const gross = recordedPay.reduce((sum, row) => sum + row.gross + row.employerMatch, 0);
 
   return (
-    <div className="flex flex-col gap-10">
-      <header className="daybreak-section-head flex flex-col gap-6 border-b border-[color:var(--color-border)] pb-6">
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex flex-col gap-2">
-            <p className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-              Income · {year}
-            </p>
-            <h2 className="font-display text-2xl tracking-tight">Paystub ledger</h2>
-            <p className="max-w-2xl text-sm text-[color:var(--color-ink-soft)]">
-              A spreadsheet-style record of each pay date, tax line, benefit, contribution, and net
-              deposit. Statements read this ledger first when calculating monthly income.
+    <div className="min-w-0 space-y-7">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[color:var(--color-border)] pb-4">
+        <div className="space-y-3">
+          <h2 className="font-display text-3xl tracking-tight">Income</h2>
+          <TabNav aria-label="Income views">
+            <TabNavLink href={incomeHref("pay", year)} active={view === "pay"}>
+              Pay
+            </TabNavLink>
+            <TabNavLink href={incomeHref("equity", year)} active={view === "equity"}>
+              Equity
+            </TabNavLink>
+          </TabNav>
+        </div>
+        <nav aria-label="Income year" className="flex items-center gap-2 tabular-nums">
+          <Link
+            className="daybreak-button inline-grid size-11 place-items-center"
+            href={incomeHref(view, year - 1)}
+            aria-label={`Show ${year - 1}`}
+          >
+            ←
+          </Link>
+          <span className="font-display text-lg">{year}</span>
+          <Link
+            className="daybreak-button inline-grid size-11 place-items-center"
+            href={incomeHref(view, year + 1)}
+            aria-label={`Show ${year + 1}`}
+          >
+            →
+          </Link>
+        </nav>
+      </header>
+      <CompensationSummary
+        period={period}
+        currency={baseCurrency}
+        pay={recordedPay.length > 0 ? gross : null}
+        equity={equity.compensation}
+        hasVesting={equity.vestingAccountIds.length > 0}
+        mixedCurrency={mixedCurrency}
+        missingPrice={missingPrice}
+      />
+      {view === "equity" ? (
+        <IncomeEquity
+          householdId={householdId}
+          today={today}
+          currency={baseCurrency}
+          accounts={accounts}
+          compensation={equity}
+          mixedCurrency={mixedCurrency}
+        />
+      ) : (
+        <PayView rows={rows} year={year} currency={baseCurrency} totals={totals} />
+      )}
+    </div>
+  );
+}
+
+function CompensationSummary({
+  period,
+  currency,
+  pay,
+  equity,
+  hasVesting,
+  mixedCurrency,
+  missingPrice,
+}: {
+  period: string;
+  currency: string;
+  pay: number | null;
+  equity: number;
+  hasVesting: boolean;
+  mixedCurrency: boolean;
+  missingPrice: boolean;
+}) {
+  const equityValue = mixedCurrency || missingPrice ? null : hasVesting ? equity : 0;
+  const total =
+    equityValue === null || (pay === null && !hasVesting) ? null : (pay ?? 0) + equityValue;
+  return (
+    <section
+      aria-label={`Compensation summary for ${period}`}
+      className="daybreak-panel space-y-3 p-5 sm:p-6"
+    >
+      <h3 className="font-display text-lg font-semibold">Compensation summary · {period}</h3>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[
+          { label: "Estimated total compensation", value: total, primary: true },
+          { label: "Gross pay + employer match", value: pay },
+          { label: "Equity vested (estimated)", value: hasVesting ? equityValue : null },
+        ].map(({ label, value, primary }) => (
+          <div key={label} className="border-t border-[color:var(--color-border)] pt-2">
+            <dt className="text-sm text-[color:var(--color-ink-soft)]">{label}</dt>
+            <dd
+              className={
+                primary
+                  ? "font-display text-2xl font-semibold tabular-nums"
+                  : "font-display text-lg tabular-nums"
+              }
+            >
+              <Money value={value} currency={currency} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-sm text-[color:var(--color-ink-soft)]">
+        {mixedCurrency
+          ? "Equity vested in a different or unknown currency, so a combined total is unavailable."
+          : missingPrice
+            ? "Some options vested without a valuation for that month, so a combined total is unavailable."
+            : "Based on recorded pay and equity vested in this period, not take-home pay or the current value of holdings."}
+      </p>
+    </section>
+  );
+}
+
+function PayView({
+  rows,
+  year,
+  currency,
+  totals,
+}: {
+  rows: PaystubRow[];
+  year: number;
+  currency: string;
+  totals: ReturnType<typeof totalRows>;
+}) {
+  const items = [
+    { label: "Gross pay", value: totals.gross },
+    { label: "Taxes withheld", value: totals.taxes },
+    { label: "Employer match", value: totals.employerMatch },
+  ];
+  return (
+    <div className="space-y-8">
+      {rows.length > 0 ? (
+        <section
+          aria-label={`Pay summary for ${year}`}
+          className="daybreak-panel grid gap-5 p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:p-6"
+        >
+          <div>
+            <p className="text-sm text-[color:var(--color-ink-soft)]">Take-home pay · {year}</p>
+            <p className="font-display text-3xl font-semibold tabular-nums">
+              <Money value={totals.net} currency={currency} />
             </p>
           </div>
-          <YearPicker year={year} />
-        </div>
-
-        <section className="grid gap-6 sm:grid-cols-2 xl:grid-cols-5">
-          <Stat label="Gross pay">
-            <Money value={totals.gross} currency={baseCurrency} fractionDigits={0} />
-          </Stat>
-          <Stat label="Employer match">
-            <Money value={totals.employerMatch} currency={baseCurrency} fractionDigits={0} />
-          </Stat>
-          <Stat label="Total comp">
-            <Money
-              value={totals.gross + totals.employerMatch}
-              currency={baseCurrency}
-              fractionDigits={0}
-            />
-          </Stat>
-          <Stat label="Net">
-            <Money value={totals.net} currency={baseCurrency} fractionDigits={0} />
-          </Stat>
-          <Stat label="Effective tax">
-            {totals.gross > 0 ? `${((totals.taxes / totals.gross) * 100).toFixed(1)}%` : "—"}
-          </Stat>
-        </section>
-
-        {monthly.length > 0 ? <SparklineStrip monthly={monthly} currency={baseCurrency} /> : null}
-      </header>
-
-      <IncomeGrid key={year} rows={rows} year={year} currency={baseCurrency} monthly={monthly} />
-      {isoCompensation.accounts.length > 0 ? (
-        <IsoCompensationSection iso={isoCompensation} currency={baseCurrency} />
-      ) : null}
-    </div>
-  );
-}
-
-function YearPicker({ year }: { year: number }) {
-  return (
-    <nav className="flex items-center gap-3 font-sans text-xs tracking-normal">
-      <Link
-        href={`/financial/income?year=${year - 1}`}
-        replace
-        scroll={false}
-        className="text-[color:var(--color-ink-soft)] hover:text-[color:var(--color-foreground)]"
-      >
-        ← {year - 1}
-      </Link>
-      <span className="font-display text-xl tracking-tight">{year}</span>
-      <Link
-        href={`/financial/income?year=${year + 1}`}
-        replace
-        scroll={false}
-        className="text-[color:var(--color-ink-soft)] hover:text-[color:var(--color-foreground)]"
-      >
-        {year + 1} →
-      </Link>
-    </nav>
-  );
-}
-
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 border-l border-[color:var(--color-border)] pl-4">
-      <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-        {label}
-      </span>
-      <span className="font-display text-3xl tracking-tight tabular-nums">{children}</span>
-    </div>
-  );
-}
-
-function SparklineStrip({
-  monthly,
-  currency,
-}: {
-  monthly: MonthlyIncomeSummary[];
-  currency: string;
-}) {
-  return (
-    <section className="grid gap-6 sm:grid-cols-3">
-      <TinySeries
-        label="Gross monthly"
-        values={monthly.map((m) => m.gross)}
-        end={<Money value={monthly[monthly.length - 1]?.gross ?? 0} currency={currency} compact />}
-      />
-      <TinySeries
-        label="Net monthly"
-        values={monthly.map((m) => m.net)}
-        end={<Money value={monthly[monthly.length - 1]?.net ?? 0} currency={currency} compact />}
-      />
-      <TinySeries
-        label="Effective tax"
-        values={monthly.map((m) => (m.gross > 0 ? (m.taxes / m.gross) * 100 : 0))}
-        end={`${(monthly[monthly.length - 1]?.effectiveTax ?? 0).toFixed(1)}%`}
-      />
-    </section>
-  );
-}
-
-function TinySeries({
-  label,
-  values,
-  end,
-}: {
-  label: string;
-  values: number[];
-  end: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-end justify-between gap-4 border-b border-[color:var(--color-border)] pb-3">
-      <div className="flex flex-col gap-1">
-        <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-          {label}
-        </span>
-        <span className="font-display text-xl tabular-nums">{end}</span>
-      </div>
-      <MiniSparkline values={values} />
-    </div>
-  );
-}
-
-function MiniSparkline({ values }: { values: number[] }) {
-  if (values.length < 2 || values.every((v) => v === 0)) {
-    return <span className="font-sans text-xs text-[color:var(--color-ink-soft)]">—</span>;
-  }
-  const width = 120;
-  const height = 28;
-  const pad = 2;
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const range = hi - lo || 1;
-  const stepX = (width - pad * 2) / Math.max(1, values.length - 1);
-  const toY = (v: number) => pad + (height - pad * 2) * (1 - (v - lo) / range);
-  const d = values
-    .map((v, i) => `${i === 0 ? "M" : "L"}${(pad + i * stepX).toFixed(1)} ${toY(v).toFixed(1)}`)
-    .join(" ");
-  return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
-      <path
-        d={d}
-        fill="none"
-        stroke="var(--color-freedom-financial, #065f46)"
-        strokeWidth={1.25}
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IsoCompensationSection({
-  iso,
-  currency,
-}: {
-  iso: IsoOptionYearCompensation;
-  currency: string;
-}) {
-  const latestMonth = iso.monthly.at(-1);
-  const latestMonthLabel = latestMonth
-    ? new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(
-        new Date(`${latestMonth.month}T00:00:00Z`),
-      )
-    : null;
-  return (
-    <section className="daybreak-panel flex flex-col gap-6 p-6">
-      <div className="flex flex-col gap-2">
-        <p className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-          ISO Compensation · {iso.year}
-        </p>
-        <h3 className="font-display text-2xl tracking-tight">
-          Vesting, exercises, and option value
-        </h3>
-        <p className="max-w-2xl text-sm text-[color:var(--color-ink-soft)]">
-          Estimated non-cash compensation from ISO vesting, using the latest valuation available at
-          each month’s close, or today for the current month. It is separate from paystub gross and
-          net income.
-        </p>
-      </div>
-
-      <section className="grid gap-6 sm:grid-cols-2 xl:grid-cols-5">
-        <Stat label="ISO Compensation">
-          <Money value={iso.compensation} currency={currency} fractionDigits={0} />
-        </Stat>
-        <Stat label="Vested shares">{iso.vestedShares.toLocaleString()}</Stat>
-        <Stat label="Owned vested">{iso.ownedVestedShares.toLocaleString()}</Stat>
-        <Stat label="Exercisable">{iso.exercisableShares.toLocaleString()}</Stat>
-        <Stat label={iso.forfeitedShares > 0 ? "Forfeited" : "Unvested"}>
-          {(iso.forfeitedShares > 0 ? iso.forfeitedShares : iso.unvestedShares).toLocaleString()}
-        </Stat>
-      </section>
-
-      <section className="grid gap-6 sm:grid-cols-3">
-        <TinySeries
-          label={latestMonthLabel ? `Monthly ISO comp · ${latestMonthLabel}` : "Monthly ISO comp"}
-          values={iso.monthly.map((m) => m.compensation)}
-          end={<Money value={latestMonth?.compensation ?? null} currency={currency} compact />}
-        />
-        <TinySeries
-          label="Vested shares"
-          values={iso.monthly.map((m) => m.vestedShares)}
-          end={iso.vestedShares.toLocaleString()}
-        />
-        <TinySeries
-          label="Owned vested"
-          values={iso.monthly.map((m) => m.ownedVestedShares)}
-          end={iso.ownedVestedShares.toLocaleString()}
-        />
-      </section>
-
-      <div className="flex flex-col divide-y divide-[color:var(--color-border)] border-y border-[color:var(--color-border)]">
-        {iso.accounts.flatMap((account) =>
-          account.grants.map((grant) => (
-            <div
-              key={grant.id}
-              className="grid gap-3 py-3 text-sm md:grid-cols-[1.2fr_repeat(7,1fr)]"
-            >
-              <div className="flex flex-col">
-                <span className="font-display">{grant.label}</span>
-                <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-                  {account.employerName ?? account.accountName}
-                </span>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            {items.map(({ label, value }) => (
+              <div key={label}>
+                <dt className="text-sm text-[color:var(--color-ink-soft)]">{label}</dt>
+                <dd className="tabular-nums">
+                  <Money value={value} currency={currency} />
+                </dd>
               </div>
-              <IsoLedgerCell label="Vested" value={grant.vestedShares.toLocaleString()} />
-              <IsoLedgerCell
-                label="Owned vested"
-                value={grant.ownedVestedShares.toLocaleString()}
-              />
-              <IsoLedgerCell label="Exercisable" value={grant.exercisableShares.toLocaleString()} />
-              <IsoLedgerCell
-                label={grant.forfeitedShares > 0 ? "Forfeited" : "Unvested"}
-                value={(grant.forfeitedShares > 0
-                  ? grant.forfeitedShares
-                  : grant.unvestedShares
-                ).toLocaleString()}
-              />
-              <IsoLedgerCell
-                label="Owned unvested"
-                value={grant.ownedUnvestedShares.toLocaleString()}
-              />
-              <IsoLedgerCell
-                label="Owned vested value"
-                value={
-                  <Money value={grant.exercisedShareValue} currency={currency} fractionDigits={0} />
-                }
-              />
-              <IsoLedgerCell
-                label="Exercise cost"
-                value={<Money value={grant.exerciseCost} currency={currency} fractionDigits={0} />}
-              />
-              <IsoLedgerCell
-                label="Option spread"
-                value={
-                  <Money
-                    value={grant.optionIntrinsicValue}
-                    currency={currency}
-                    fractionDigits={0}
-                  />
-                }
-              />
+            ))}
+            <div>
+              <dt className="text-sm text-[color:var(--color-ink-soft)]">Effective tax rate</dt>
+              <dd className="tabular-nums">
+                {totals.gross > 0 ? `${((totals.taxes / totals.gross) * 100).toFixed(1)}%` : "—"}
+              </dd>
             </div>
-          )),
-        )}
-      </div>
-    </section>
-  );
-}
-
-function IsoLedgerCell({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5 md:items-end">
-      <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-        {label}
-      </span>
-      <span className="tabular-nums">{value}</span>
+          </dl>
+        </section>
+      ) : null}
+      <IncomeGrid
+        key={year}
+        rows={rows}
+        year={year}
+        currency={currency}
+        monthly={buildMonthly(rows)}
+      />
     </div>
   );
 }

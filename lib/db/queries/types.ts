@@ -125,6 +125,7 @@ export type IsoOptionAccountSummary = {
 export type IsoOptionMonthlyCompensation = {
   month: string;
   compensation: number;
+  unpricedVestedShares: number;
   vestedShares: number;
   unvestedShares: number;
   exercisableShares: number;
@@ -139,6 +140,7 @@ export type IsoOptionMonthlyCompensation = {
 export type IsoOptionYearCompensation = {
   year: number;
   compensation: number;
+  vestingAccountIds: string[];
   vestedShares: number;
   unvestedShares: number;
   exercisableShares: number;

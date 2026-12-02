@@ -98,6 +98,7 @@ export default async function FreedomWorkspace({
             householdId={householdId}
             baseCurrency={baseCurrency}
             selectedYear={year}
+            selectedView={view}
           />
         ) : active === "statements" ? (
           <FinancialStatementsTab
