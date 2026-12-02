@@ -1,0 +1,27 @@
+app/(app)/[freedom]/_financial/income.tsx
+  s_b11c4ecf220e69::t_c1cbd953f8bd64 201-206,218-219,237,239,284
+app/(app)/[freedom]/_financial/iso-options-panel.tsx
+  s_b11c4ecf220e69::t_125cca45a856fa 344
+lib/db/queries/iso-options.ts
+  s_b11c4ecf220e69::t_cc19d61594e687 142,162,260,265,267-268,272-273,317
+lib/freedoms/iso-option-math.ts
+  s_b11c4ecf220e69::t_aee6beacc9b6ca 93,95
+scripts/daybreak-qa/iso-calculations.mjs
+  s_b11c4ecf220e69::t_3b2569cee093d3 55-62,75-77,85-86,88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f6f457b2d32a54872e2d8cd5b4761441648faff",
+  "prompts": {},
+  "sessions": {
+    "s_b11c4ecf220e69": {
+      "agent_id": {
+        "tool": "droid",
+        "id": "f7d76b65-066f-48e8-9bc0-d8c0e17b7f75",
+        "model": "unknown"
+      },
+      "human_author": "Sam Fitzgerald <sam@factory.ai>"
+    }
+  }
+}
