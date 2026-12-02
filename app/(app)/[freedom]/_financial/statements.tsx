@@ -1,17 +1,13 @@
 import Link from "next/link";
 import { listAccounts } from "@/lib/db/queries/financial";
 import { listStatementMonths, monthEnd, monthStart, shiftMonth } from "@/lib/db/queries/statements";
-import { isIsoOptionAccount, isoOptionAccountValues } from "@/lib/db/queries/iso-options";
+import { isIsoOptionAccount } from "@/lib/db/queries/iso-options";
 import { computeMonthlyRollup, getCompositionHistory } from "@/lib/freedoms/financial-statements";
 import type { MonthlyRollup } from "@/lib/freedoms/types";
-import {
-  acceptsContribution,
-  acceptsEmployerMatch,
-  classifyAccount,
-} from "@/lib/freedoms/account-subtypes";
-import { AccountClass } from "@/lib/freedoms/enums";
+import { classifyAccount } from "@/lib/freedoms/account-subtypes";
 import { Money } from "@/components/freedoms/money";
 import { StatementsEditLauncher } from "./statements-edit-modal";
+import { StatementsAccountsTable } from "./statements-accounts-table";
 import type { EditableRow } from "./types";
 import { seedNewMonth } from "./statements-actions";
 
@@ -34,21 +30,33 @@ export async function FinancialStatementsTab({
   baseCurrency: string;
   selectedMonth?: string;
 }) {
-  const months = await listStatementMonths(householdId);
-  const today = monthStart(new Date());
-  const month =
-    (selectedMonth && /^\d{4}-\d{2}-01$/.test(selectedMonth) ? selectedMonth : null) ??
-    months[0] ??
-    today;
-
-  const [rollup, accounts, history, isoValues] = await Promise.all([
-    computeMonthlyRollup(householdId, month),
+  const [months, accounts] = await Promise.all([
+    listStatementMonths(householdId),
     listAccounts(householdId),
+  ]);
+  const currentMonth = monthStart(new Date());
+  const explicitMonth = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(selectedMonth ?? "")
+    ? selectedMonth
+    : undefined;
+  const latestMonth = months[0] ?? currentMonth;
+  const currentRollup =
+    !explicitMonth &&
+    latestMonth < currentMonth &&
+    accounts.some((a) => isIsoOptionAccount(a.type, a.subtype))
+      ? await computeMonthlyRollup(householdId, currentMonth)
+      : null;
+  const month =
+    explicitMonth ??
+    (currentRollup?.rows.some((row) => !row.isArchived && row.vestedEquity)
+      ? currentMonth
+      : latestMonth);
+  const [rollup, history] = await Promise.all([
+    month === currentRollup?.month ? currentRollup : computeMonthlyRollup(householdId, month),
     getCompositionHistory(householdId, month, 12),
-    isoOptionAccountValues(householdId, monthEnd(month)),
   ]);
 
   const monthLabel = formatMonth(month);
+  const hasSavedStatements = months.includes(month);
   const prevMonth = shiftMonth(month, -1);
   const nextMonth = shiftMonth(month, 1);
 
@@ -64,7 +72,8 @@ export async function FinancialStatementsTab({
       type: a.type,
       subtype: a.subtype ?? null,
       klass: classifyAccount(a.type),
-      endingBalance: isIso ? (isoValues.get(a.id) ?? 0) : (r?.endingBalance ?? 0),
+      endingBalance: r?.endingBalance ?? 0,
+      needsValuation: r?.vestedEquity === "unpriced",
       employeeContribution: r?.employeeContribution ?? 0,
       employerMatch: r?.employerMatch ?? 0,
       isDerived: isIso,
@@ -99,7 +108,7 @@ export async function FinancialStatementsTab({
               rows={editableRows}
               savingsRateGoal={rollup.savingsRateGoal}
             />
-            {!rollup.hasData ? (
+            {accounts.length > 0 && !hasSavedStatements ? (
               <form action={seedNewMonth}>
                 <input type="hidden" name="month" value={month} />
                 <button
@@ -123,9 +132,22 @@ export async function FinancialStatementsTab({
 
       {rollup.hasData ? (
         <>
+          {!hasSavedStatements ? (
+            <p className="text-sm text-[color:var(--color-ink-soft)]">
+              No balances have been entered for this month. Totals reflect only available balances.
+            </p>
+          ) : null}
+          {rollup.rows.some((row) => !row.isArchived && row.vestedEquity === "unpriced") ? (
+            <p className="text-sm text-[color:var(--color-ink-soft)]">
+              Totals exclude vested options and shares without a valuation by {monthEnd(month)}.{" "}
+              <Link href="/financial/income?view=equity" className="underline">
+                Manage equity valuations
+              </Link>
+            </p>
+          ) : null}
           <RollupPanel rollup={rollup} currency={baseCurrency} />
           <CompositionPanel history={history} currency={baseCurrency} />
-          <AccountsTable rollup={rollup} currency={baseCurrency} />
+          <StatementsAccountsTable rollup={rollup} currency={baseCurrency} monthLabel={monthLabel} />
         </>
       ) : (
         <EmptyState month={month} />
@@ -303,132 +325,6 @@ function CompositionPanel({
   );
 }
 
-function AccountsTable({ rollup, currency }: { rollup: MonthlyRollup; currency: string }) {
-  // Group by klass for editorial readability.
-  const order = [
-    AccountClass.Cash,
-    AccountClass.Investments,
-    AccountClass.Equity,
-    AccountClass.Debt,
-    AccountClass.Other,
-  ] as const;
-  // Hide zero-balance rows on the page — they're noise here. They still
-  // appear in the Edit-month modal so users can fill them in.
-  const visibleRows = rollup.rows.filter((r) => r.endingBalance !== 0 || r.isArchived);
-  const groups = order
-    .map((klass) => ({
-      klass,
-      rows: visibleRows.filter((r) => r.klass === klass),
-    }))
-    .filter((g) => g.rows.length > 0);
-
-  // Section-wide decision so column widths stay aligned across groups: only
-  // render Match if at least one visible row this month is eligible.
-  const showMatchCol = visibleRows.some((r) => acceptsEmployerMatch(r.type, r.subtype));
-  const cols = showMatchCol
-    ? "grid-cols-[1.4fr_1fr_1fr_1fr_1.4fr]"
-    : "grid-cols-[1.4fr_1fr_1fr_1.4fr]";
-
-  return (
-    <section className="flex flex-col gap-4">
-      <h3 className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-        Accounts · {formatMonth(rollup.month)}
-      </h3>
-
-      <div className="flex flex-col gap-6">
-        {groups.map((g) => {
-          return (
-            <div key={g.klass} className="flex flex-col gap-1">
-              <div
-                className={`grid ${cols} gap-3 border-b border-[color:var(--color-border)] pb-1 text-xs text-[color:var(--color-ink-soft)]`}
-              >
-                <span>{g.klass}</span>
-                <span className="text-right">Ending</span>
-                <span className="text-right">Contribution</span>
-                {showMatchCol ? <span className="text-right">Match</span> : null}
-                <span className="text-right">Gain · flags</span>
-              </div>
-              {g.rows.map((r) => (
-                <div
-                  key={r.accountId}
-                  className={`grid ${cols} gap-3 border-b border-dashed border-[color:var(--color-border)] py-2 text-sm`}
-                >
-                  <div className="flex flex-col">
-                    <span className="font-display">{r.accountName}</span>
-                    {r.isArchived && (
-                      <span className="text-xs text-[color:var(--color-ink-soft)]">
-                        Archived
-                        {r.carriedFromMonth
-                          ? ` · last recorded ${r.carriedFromMonth.slice(0, 7)}`
-                          : ""}
-                      </span>
-                    )}
-                    {r.subtype ? (
-                      <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
-                        {r.subtype.replace(/_/g, " ")}
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="text-right tabular-nums">
-                    <Money value={r.endingBalance} currency={currency} fractionDigits={0} />
-                  </span>
-                  <span className="text-right tabular-nums">
-                    {acceptsContribution(r.type) ? (
-                      <Money
-                        value={r.employeeContribution}
-                        currency={currency}
-                        fractionDigits={0}
-                      />
-                    ) : (
-                      <span className="text-[color:var(--color-ink-soft)]">—</span>
-                    )}
-                  </span>
-                  {showMatchCol ? (
-                    <span className="text-right tabular-nums">
-                      {acceptsEmployerMatch(r.type, r.subtype) ? (
-                        <Money value={r.employerMatch} currency={currency} fractionDigits={0} />
-                      ) : (
-                        <span className="text-[color:var(--color-ink-soft)]">—</span>
-                      )}
-                    </span>
-                  ) : null}
-                  <div className="flex flex-col items-end gap-1 tabular-nums">
-                    <span
-                      className={
-                        r.gain >= 0
-                          ? "font-display text-[color:var(--color-freedom-financial,#065f46)]"
-                          : "font-display text-[color:var(--color-accent-warning,#9a3412)]"
-                      }
-                    >
-                      {r.gain >= 0 ? "+" : ""}
-                      <Money value={r.gain} currency={currency} fractionDigits={0} />
-                    </span>
-                    {r.flags.length > 0 ? (
-                      <span className="flex flex-wrap justify-end gap-1">
-                        {r.flags.map((f, i) => (
-                          <span
-                            key={`${f.kind}:${i}`}
-                            title={`expected ${f.expected.toFixed(2)} · actual ${f.actual.toFixed(
-                              2,
-                            )} · Δ ${f.delta.toFixed(2)}`}
-                            className="font-sans text-xs tracking-normal text-[color:var(--color-accent-warning,#9a3412)]"
-                          >
-                            ⚠ {labelFlag(f.kind)}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function MiniSparkline({
   values,
   color,
@@ -471,19 +367,6 @@ function MiniSparkline({
       <circle cx={pad + (values.length - 1) * stepX} cy={toY(last)} r={2} fill={color} />
     </svg>
   );
-}
-
-function labelFlag(kind: string): string {
-  switch (kind) {
-    case "balance_drift":
-      return "balance";
-    case "contribution_drift":
-      return "contrib";
-    case "paystub_match_drift":
-      return "match";
-    default:
-      return kind;
-  }
 }
 
 function EmptyState({ month }: { month: string }) {

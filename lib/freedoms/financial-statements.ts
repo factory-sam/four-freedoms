@@ -14,7 +14,7 @@ import {
   sumTaggedContributionsForMonth,
 } from "@/lib/db/queries/statements";
 import { cashflowByMonth, listAccounts, toNumber } from "@/lib/db/queries/financial";
-import { isIsoOptionAccount, isoOptionAccountValues } from "@/lib/db/queries/iso-options";
+import { isIsoOptionAccount, listIsoOptionSummaries } from "@/lib/db/queries/iso-options";
 import { acceptsEmployerMatch, classifyAccount } from "@/lib/freedoms/account-subtypes";
 import { AccountClass, StatementFlag } from "@/lib/freedoms/enums";
 import { getFiGoalAssumptions } from "@/lib/freedoms/financial-settings";
@@ -43,8 +43,8 @@ export async function computeMonthlyRollup(
     fiAssumptions,
     cashflowMonths,
     accounts,
-    isoValues,
-    isoPrevValues,
+    isoSummaries,
+    isoPrevSummaries,
   ] = await Promise.all([
     listStatementsForMonth(householdId, month),
     listStatementsForMonth(householdId, prevMonth),
@@ -55,18 +55,20 @@ export async function computeMonthlyRollup(
     getFiGoalAssumptions(householdId),
     cashflowByMonth(householdId, 24),
     listAccounts(householdId, { includeArchived: true }),
-    isoOptionAccountValues(householdId, monthEnd(month)),
-    isoOptionAccountValues(householdId, monthEnd(prevMonth)),
+    listIsoOptionSummaries(householdId, monthEnd(month)),
+    listIsoOptionSummaries(householdId, monthEnd(prevMonth)),
   ]);
 
-  const effectiveRows = applyIsoDerivedRows(rows, accounts, isoValues, month);
-  const effectivePrevRows = applyIsoDerivedRows(prevRows, accounts, isoPrevValues, prevMonth);
+  const effectiveRows = applyIsoDerivedRows(rows, accounts, isoSummaries, month);
+  const effectivePrevRows = applyIsoDerivedRows(prevRows, accounts, isoPrevSummaries, prevMonth);
   const prevById = new Map(effectivePrevRows.map((r) => [r.accountId, r] as const));
 
   // Per-account computed rows
   const enriched: AccountStatementRow[] = effectiveRows.map((r) => {
     const klass = classifyAccount(r.type);
-    const prior = prevById.get(r.accountId)?.endingBalance ?? null;
+    const priorRow = prevById.get(r.accountId);
+    const gainUnavailable = r.vestedEquity === "unpriced" || priorRow?.vestedEquity === "unpriced";
+    const prior = gainUnavailable ? null : (priorRow?.endingBalance ?? null);
     const gain =
       prior === null ? 0 : r.endingBalance - prior - r.employeeContribution - r.employerMatch;
 
@@ -103,7 +105,7 @@ export async function computeMonthlyRollup(
       });
     }
 
-    return { ...r, klass, gain, flags };
+    return { ...r, klass, gain, flags, gainUnavailable };
   });
 
   // Paystub-side employer match drift: aggregate, not per row.
@@ -236,26 +238,41 @@ function sumNetWorth(rows: Array<{ klass: AccountClass; endingBalance: number }>
 
 type StatementRow = Awaited<ReturnType<typeof listStatementsForMonth>>[number];
 type FinancialAccountRow = Awaited<ReturnType<typeof listAccounts>>[number];
+type IsoSummaries = Awaited<ReturnType<typeof listIsoOptionSummaries>>;
+
+function getVestedEquity(
+  summary: IsoSummaries[number] | undefined,
+): AccountStatementRow["vestedEquity"] {
+  if (!summary || summary.ownedVestedShares + summary.outstandingVestedShares === 0) return;
+  return summary.latestValuationDate === null ? "unpriced" : "priced";
+}
 
 function applyIsoDerivedRows(
   rows: StatementRow[],
   accounts: FinancialAccountRow[],
-  isoValues: Map<string, number>,
+  isoSummaries: IsoSummaries,
   month: string,
-): StatementRow[] {
+): Array<StatementRow & Pick<AccountStatementRow, "vestedEquity">> {
+  const summariesByAccount = new Map(isoSummaries.map((row) => [row.accountId, row]));
   const rowsByAccount = new Map(rows.map((row) => [row.accountId, row] as const));
-  const next = rows.map((row) =>
-    isIsoOptionAccount(row.type, row.subtype)
-      ? { ...row, endingBalance: isoValues.get(row.accountId) ?? 0 }
-      : row,
-  );
+  const next = rows.map((row) => {
+    if (!isIsoOptionAccount(row.type, row.subtype)) return row;
+    const summary = summariesByAccount.get(row.accountId);
+    return {
+      ...row,
+      endingBalance: summary?.totalValue ?? 0,
+      vestedEquity: getVestedEquity(summary),
+    };
+  });
 
   for (const account of accounts) {
     if (!isIsoOptionAccount(account.type, account.subtype) || rowsByAccount.has(account.id)) {
       continue;
     }
-    const value = isoValues.get(account.id) ?? 0;
-    if (value === 0) continue;
+    const summary = summariesByAccount.get(account.id);
+    const value = summary?.totalValue ?? 0;
+    const vestedEquity = getVestedEquity(summary);
+    if (value === 0 && (!vestedEquity || account.isArchived)) continue;
     next.push({
       id: `derived:${account.id}:${month}`,
       accountId: account.id,
@@ -266,6 +283,7 @@ function applyIsoDerivedRows(
       currency: account.currency,
       month,
       endingBalance: value,
+      vestedEquity,
       employeeContribution: 0,
       employerMatch: 0,
       notes: null,
@@ -294,12 +312,12 @@ export async function getCompositionHistory(
   };
 
   for (const m of monthsList) {
-    const [rows, accounts, isoValues] = await Promise.all([
+    const [rows, accounts, isoSummaries] = await Promise.all([
       listStatementsForMonth(householdId, m),
       listAccounts(householdId, { includeArchived: true }),
-      isoOptionAccountValues(householdId, monthEnd(m)),
+      listIsoOptionSummaries(householdId, monthEnd(m)),
     ]);
-    const effectiveRows = applyIsoDerivedRows(rows, accounts, isoValues, m);
+    const effectiveRows = applyIsoDerivedRows(rows, accounts, isoSummaries, m);
     const sums: Record<AccountClass, number> = {
       [AccountClass.Cash]: 0,
       [AccountClass.Investments]: 0,

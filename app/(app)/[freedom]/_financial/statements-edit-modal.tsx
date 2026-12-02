@@ -114,7 +114,9 @@ function EditForm({
                   <td className="py-2 pl-3">
                     {r.isDerived ? (
                       <div className="flex flex-col items-end">
-                        <span className="tabular-nums">{r.endingBalance.toFixed(2)}</span>
+                        <span className="tabular-nums">
+                          {r.needsValuation ? "No valuation" : r.endingBalance.toFixed(2)}
+                        </span>
                         <span className="font-sans text-xs tracking-normal text-[color:var(--color-ink-soft)]">
                           ISO model
                         </span>
