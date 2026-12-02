@@ -10,8 +10,11 @@ import {
   isoOptionAccountDetails,
   isoOptionGrants,
   isoOptionValuations,
-  isoOptionExercises,
 } from "@/lib/db/schema";
+import {
+  recordIsoOptionExercise,
+  updateIsoGrantTerms,
+} from "@/lib/db/queries/iso-option-exercises";
 import { requireUser } from "@/lib/auth-server";
 import { scopeForUser } from "@/lib/db/scope";
 import { DEFAULT_BASE_CURRENCY, SUPPORTED_CURRENCIES } from "@/lib/freedoms/currency";
@@ -300,46 +303,50 @@ export async function updateIsoOptionAccountDetails(
   return { ok: true, message: "ISO account details saved." };
 }
 
+function parseIsoGrantTerms(formData: FormData) {
+  return z
+    .object({
+      label: z.string().min(1).max(80),
+      grantDate: optionalIsoDateSchema,
+      vestingStartDate: optionalIsoDateSchema,
+      vestingSchedule: z.object({
+        type: vestingTypeSchema,
+        durationMonths: vestingDurationSchema,
+        cliffMonths: vestingCliffSchema,
+      }),
+      earlyExerciseAllowed: z.boolean(),
+      expirationDate: optionalIsoDateSchema,
+      totalShares: shareSchema,
+      strikePrice: moneySchema.transform((value) => value.toFixed(6)),
+    })
+    .safeParse({
+      label: str(formData, "label"),
+      grantDate: str(formData, "grantDate"),
+      vestingStartDate: str(formData, "vestingStartDate"),
+      vestingSchedule: {
+        type: str(formData, "vestingType") || "monthly",
+        durationMonths: str(formData, "vestingDurationMonths") || "48",
+        cliffMonths: str(formData, "vestingCliffMonths") || "12",
+      },
+      earlyExerciseAllowed: formData.get("earlyExerciseAllowed") === "on",
+      expirationDate: str(formData, "expirationDate"),
+      totalShares: str(formData, "totalShares"),
+      strikePrice: str(formData, "strikePrice"),
+    });
+}
+
 export async function addIsoOptionGrant(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
   const user = await requireUser();
   const scope = await scopeForUser(user.id);
-  const parsed = z
-    .object({
-      accountId: z.string().min(1),
-      label: z.string().min(1).max(80),
-      grantDate: optionalIsoDateSchema,
-      vestingStartDate: optionalIsoDateSchema,
-      vestingType: vestingTypeSchema,
-      vestingDurationMonths: vestingDurationSchema,
-      vestingCliffMonths: vestingCliffSchema,
-      earlyExerciseAllowed: z.boolean(),
-      expirationDate: optionalIsoDateSchema,
-      totalShares: shareSchema,
-      strikePrice: moneySchema,
-    })
-    .safeParse({
-      accountId: str(formData, "accountId"),
-      label: str(formData, "label"),
-      grantDate: str(formData, "grantDate"),
-      vestingStartDate: str(formData, "vestingStartDate"),
-      vestingType: str(formData, "vestingType") || "monthly",
-      vestingDurationMonths: str(formData, "vestingDurationMonths") || "48",
-      vestingCliffMonths: str(formData, "vestingCliffMonths") || "12",
-      earlyExerciseAllowed: formData.get("earlyExerciseAllowed") === "on",
-      expirationDate: str(formData, "expirationDate"),
-      totalShares: str(formData, "totalShares"),
-      strikePrice: str(formData, "strikePrice"),
-    });
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid ISO grant." };
+  const accountId = str(formData, "accountId");
+  const parsed = parseIsoGrantTerms(formData);
+  if (!accountId || !parsed.success) {
+    return { ok: false, error: parsed.error?.issues[0]?.message ?? "Invalid ISO grant." };
   }
-  const employerDefaults = await isoAccountEmployerDefaults(
-    parsed.data.accountId,
-    scope.primaryHouseholdId,
-  );
+  const employerDefaults = await isoAccountEmployerDefaults(accountId, scope.primaryHouseholdId);
   if (!employerDefaults) {
     return { ok: false, error: "ISO account not found." };
   }
@@ -347,23 +354,12 @@ export async function addIsoOptionGrant(
   await db.insert(isoOptionGrants).values({
     id: randomUUID(),
     householdId: scope.primaryHouseholdId,
-    accountId: parsed.data.accountId,
+    accountId: accountId,
     employerName: employerDefaults.employerName,
     employerRelationship: employerDefaults.employerRelationship,
     employmentEndDate: employerDefaults.employmentEndDate,
     postTerminationExerciseDays: employerDefaults.postTerminationExerciseDays,
-    label: parsed.data.label,
-    grantDate: parsed.data.grantDate,
-    vestingStartDate: parsed.data.vestingStartDate,
-    vestingSchedule: {
-      type: parsed.data.vestingType,
-      durationMonths: parsed.data.vestingDurationMonths,
-      cliffMonths: parsed.data.vestingCliffMonths,
-    },
-    earlyExerciseAllowed: parsed.data.earlyExerciseAllowed,
-    expirationDate: parsed.data.expirationDate,
-    totalShares: parsed.data.totalShares,
-    strikePrice: parsed.data.strikePrice.toFixed(6),
+    ...parsed.data,
   });
 
   revalidatePath("/financial", "layout");
@@ -376,62 +372,14 @@ export async function updateIsoOptionGrant(
 ): Promise<ActionResult> {
   const user = await requireUser();
   const scope = await scopeForUser(user.id);
-  const parsed = z
-    .object({
-      id: z.string().min(1),
-      label: z.string().min(1).max(80),
-      grantDate: optionalIsoDateSchema,
-      vestingStartDate: optionalIsoDateSchema,
-      vestingType: vestingTypeSchema,
-      vestingDurationMonths: vestingDurationSchema,
-      vestingCliffMonths: vestingCliffSchema,
-      earlyExerciseAllowed: z.boolean(),
-      expirationDate: optionalIsoDateSchema,
-      totalShares: shareSchema,
-      strikePrice: moneySchema,
-    })
-    .safeParse({
-      id: str(formData, "id"),
-      label: str(formData, "label"),
-      grantDate: str(formData, "grantDate"),
-      vestingStartDate: str(formData, "vestingStartDate"),
-      vestingType: str(formData, "vestingType") || "monthly",
-      vestingDurationMonths: str(formData, "vestingDurationMonths") || "48",
-      vestingCliffMonths: str(formData, "vestingCliffMonths") || "12",
-      earlyExerciseAllowed: formData.get("earlyExerciseAllowed") === "on",
-      expirationDate: str(formData, "expirationDate"),
-      totalShares: str(formData, "totalShares"),
-      strikePrice: str(formData, "strikePrice"),
-    });
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid ISO grant." };
+  const id = str(formData, "id");
+  const parsed = parseIsoGrantTerms(formData);
+  if (!id || !parsed.success) {
+    return { ok: false, error: parsed.error?.issues[0]?.message ?? "Invalid ISO grant." };
   }
 
-  const result = await db
-    .update(isoOptionGrants)
-    .set({
-      label: parsed.data.label,
-      grantDate: parsed.data.grantDate,
-      vestingStartDate: parsed.data.vestingStartDate,
-      vestingSchedule: {
-        type: parsed.data.vestingType,
-        durationMonths: parsed.data.vestingDurationMonths,
-        cliffMonths: parsed.data.vestingCliffMonths,
-      },
-      earlyExerciseAllowed: parsed.data.earlyExerciseAllowed,
-      expirationDate: parsed.data.expirationDate,
-      totalShares: parsed.data.totalShares,
-      strikePrice: parsed.data.strikePrice.toFixed(6),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(isoOptionGrants.id, parsed.data.id),
-        eq(isoOptionGrants.householdId, scope.primaryHouseholdId),
-      ),
-    )
-    .returning({ id: isoOptionGrants.id });
-  if (result.length === 0) return { ok: false, error: "ISO grant not found." };
+  const error = await updateIsoGrantTerms(scope.primaryHouseholdId, id, parsed.data);
+  if (error) return { ok: false, error };
 
   revalidatePath("/financial", "layout");
   return { ok: true, message: "Grant saved." };
@@ -527,32 +475,8 @@ export async function addIsoOptionExercise(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid exercise." };
   }
 
-  const [grant] = await db
-    .select({ id: isoOptionGrants.id, accountId: isoOptionGrants.accountId })
-    .from(isoOptionGrants)
-    .where(
-      and(
-        eq(isoOptionGrants.id, parsed.data.grantId),
-        eq(isoOptionGrants.householdId, scope.primaryHouseholdId),
-      ),
-    )
-    .limit(1);
-  if (!grant) return { ok: false, error: "ISO grant not found." };
-  if (!(await assertIsoOptionAccount(grant.accountId, scope.primaryHouseholdId)))
-    return { ok: false, error: "ISO account not found or archived." };
-
-  await db.insert(isoOptionExercises).values({
-    id: randomUUID(),
-    householdId: scope.primaryHouseholdId,
-    grantId: parsed.data.grantId,
-    exerciseDate: parsed.data.exerciseDate,
-    shares: parsed.data.shares,
-    exercisePrice:
-      parsed.data.exercisePrice === null ? null : Number(parsed.data.exercisePrice).toFixed(6),
-    fmvAtExercise:
-      parsed.data.fmvAtExercise === null ? null : Number(parsed.data.fmvAtExercise).toFixed(6),
-    notes: parsed.data.notes ?? null,
-  });
+  const error = await recordIsoOptionExercise(scope.primaryHouseholdId, parsed.data);
+  if (error) return { ok: false, error };
 
   revalidatePath("/financial", "layout");
   return { ok: true, message: "Exercise added." };

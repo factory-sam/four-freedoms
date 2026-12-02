@@ -208,8 +208,8 @@ function IsoCompensationSection({
           Vesting, exercises, and option value
         </h3>
         <p className="max-w-2xl text-sm text-[color:var(--color-ink-soft)]">
-          Non-cash compensation from ISO vesting. It is shown apart from paystub gross and net
-          income.
+          Estimated non-cash compensation from ISO vesting, using the latest valuation available at
+          each month’s close. It is separate from paystub gross and net income.
         </p>
       </div>
 

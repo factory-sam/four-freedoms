@@ -186,11 +186,11 @@
       "kind": "complexity",
       "path": "lib/db/queries/iso-options.ts",
       "symbol": "Arrow function",
-      "budget": 33,
+      "budget": 27,
       "owner": "samfitz13",
       "priority": "P2",
       "status": "open",
-      "summary": "Arrow function has 33 independent paths, above the limit of 20.",
+      "summary": "Arrow function has 27 independent paths, above the limit of 20.",
       "plan": "Separate validation, transformation and orchestration into named helpers; preserve household scoping and existing calculation/security regression coverage."
     },
     {
@@ -305,11 +305,11 @@
       "id": "DEBT-026",
       "kind": "lines",
       "path": "app/(app)/[freedom]/_financial/accounts-actions.ts",
-      "budget": 559,
+      "budget": 528,
       "owner": "samfitz13",
       "priority": "P2",
-      "status": "open",
-      "summary": "Source module has 559 physical lines, above the limit of 500.",
+      "status": "closed",
+      "summary": "Shared grant parsing and extracted ISO writes brought the module within the 500-line limit.",
       "plan": "Extract cohesive domain modules or fixture/test builders while preserving current exports, scenario coverage and household/data semantics."
     },
     {

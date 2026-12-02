@@ -3,7 +3,7 @@
  * (accounts, balances, transactions, goals). The other three freedoms are
  * editorial placeholders until their own typed models arrive.
  */
-import type { FinancialAccount } from "@/lib/db/schema";
+import type { FinancialAccount, isoOptionGrants } from "@/lib/db/schema";
 import type { FREEDOM_KEYS, FREEDOM_STATUSES } from "./constants";
 import type {
   AccountClass,
@@ -14,6 +14,21 @@ import type {
 } from "./enums";
 
 export type AccountType = FinancialAccount["type"];
+
+type IsoOptionGrant = typeof isoOptionGrants.$inferSelect;
+export type IsoGrantTerms = Pick<
+  IsoOptionGrant,
+  | "grantDate"
+  | "vestingStartDate"
+  | "vestingSchedule"
+  | "expirationDate"
+  | "totalShares"
+  | "earlyExerciseAllowed"
+>;
+export type IsoEmployerTerms = Pick<
+  IsoOptionGrant,
+  "employerRelationship" | "employmentEndDate" | "postTerminationExerciseDays"
+>;
 
 export type FreedomKey = (typeof FREEDOM_KEYS)[number];
 export type FreedomStatus = (typeof FREEDOM_STATUSES)[number];

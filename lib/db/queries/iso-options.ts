@@ -13,6 +13,15 @@ import type {
   IsoOptionMonthlyCompensation,
   IsoOptionYearCompensation,
 } from "@/lib/db/queries/types";
+import {
+  employmentEnd,
+  exerciseLimit,
+  exercisePosition,
+  exerciseWindowExpired,
+  hasGranted,
+  postTerminationDeadline,
+  vestedShares,
+} from "@/lib/freedoms/iso-option-math";
 
 export function isIsoOptionAccount(type: string, subtype: string | null | undefined): boolean {
   return type === "iso_options" || (type === "equity_comp" && subtype === "iso");
@@ -46,7 +55,7 @@ export async function listIsoOptionSummaries(
         inArray(isoOptionGrants.accountId, accountIds),
       ),
     )
-    .orderBy(isoOptionGrants.grantDate, isoOptionGrants.label);
+    .orderBy(isoOptionGrants.grantDate, isoOptionGrants.label, isoOptionGrants.id);
   const details = await db
     .select()
     .from(isoOptionAccountDetails)
@@ -66,7 +75,7 @@ export async function listIsoOptionSummaries(
         lte(isoOptionValuations.asOf, asOf),
       ),
     )
-    .orderBy(isoOptionValuations.asOf);
+    .orderBy(isoOptionValuations.asOf, isoOptionValuations.createdAt, isoOptionValuations.id);
   const grantIds = grants.map((grant) => grant.id);
   const exercises =
     grantIds.length > 0
@@ -80,7 +89,11 @@ export async function listIsoOptionSummaries(
               lte(isoOptionExercises.exerciseDate, asOf),
             ),
           )
-          .orderBy(isoOptionExercises.exerciseDate)
+          .orderBy(
+            isoOptionExercises.exerciseDate,
+            isoOptionExercises.createdAt,
+            isoOptionExercises.id,
+          )
       : [];
 
   const exercisesByGrant = new Map<string, typeof exercises>();
@@ -98,22 +111,16 @@ export async function listIsoOptionSummaries(
     const employerName = detail?.employerName ?? accountLegacyGrants[0]?.employerName ?? null;
     const employerRelationship =
       detail?.employerRelationship ?? accountLegacyGrants[0]?.employerRelationship ?? "current";
-    const employmentEndDate =
-      detail?.employmentEndDate ?? accountLegacyGrants[0]?.employmentEndDate ?? null;
+    const employmentEndDate = detail
+      ? detail.employmentEndDate
+      : (accountLegacyGrants[0]?.employmentEndDate ?? null);
     const postTerminationExerciseDays =
       detail?.postTerminationExerciseDays ??
       accountLegacyGrants[0]?.postTerminationExerciseDays ??
       90;
-    const exerciseDeadline =
-      employerRelationship === "former" && employmentEndDate
-        ? addDays(employmentEndDate, postTerminationExerciseDays)
-        : null;
-    const exerciseWindowExpired =
-      exerciseDeadline !== null && compareIsoDate(asOf, exerciseDeadline) > 0;
-    const vestingAsOf =
-      employerRelationship === "former" && employmentEndDate
-        ? minIsoDate(asOf, employmentEndDate)
-        : asOf;
+    const employer = { employerRelationship, employmentEndDate, postTerminationExerciseDays };
+    const exerciseDeadline = postTerminationDeadline(employer);
+    const end = employmentEnd(employer);
     const accountValuations = valuations
       .filter((valuation) => valuation.accountId === account.id)
       .map((valuation) => ({
@@ -125,79 +132,73 @@ export async function listIsoOptionSummaries(
       }));
     const latestValuation = accountValuations.at(-1) ?? null;
     const price = latestValuation?.sharePrice ?? latestValuation?.fmv ?? null;
-    const accountGrants = accountLegacyGrants.map((grant) => {
-      const totalShares = grant.totalShares;
-      const vestingSchedule = normalizeVestingSchedule(grant.vestingSchedule);
-      const vestedShares = vestedSharesForGrant({
-        totalShares,
-        vestingStartDate: grant.vestingStartDate,
-        schedule: vestingSchedule,
-        asOf: vestingAsOf,
+    const accountGrants = accountLegacyGrants
+      .filter((grant) => hasGranted(grant, asOf))
+      .map((grant) => {
+        const totalShares = grant.totalShares;
+        const vested = vestedShares(grant, employer, asOf);
+        const grantExercises = exercisesByGrant.get(grant.id) ?? [];
+        const strikePrice = toNumber(grant.strikePrice);
+        const { exercisedShares, exerciseCost, ownedUnvestedCost } = exercisePosition(
+          grantExercises,
+          totalShares,
+          vested,
+          strikePrice,
+        );
+        const ownedVestedShares = Math.min(exercisedShares, vested);
+        const ownedUnvestedShares = exercisedShares - ownedVestedShares;
+        const unvestedShares = totalShares - vested;
+        const expired = exerciseWindowExpired(grant, employer, asOf);
+        const exercisableShares = Math.max(
+          0,
+          exerciseLimit(grant, employer, asOf) - exercisedShares,
+        );
+        const outstandingVestedShares = expired ? 0 : vested - ownedVestedShares;
+        const forfeitedShares =
+          expired || (end && asOf > end)
+            ? totalShares - exercisedShares - outstandingVestedShares
+            : 0;
+        const optionIntrinsicValue =
+          price === null ? 0 : outstandingVestedShares * Math.max(0, price - strikePrice);
+        const exercisedShareValue =
+          price === null ? ownedUnvestedCost : ownedVestedShares * price + ownedUnvestedCost;
+        const totalValue = optionIntrinsicValue + exercisedShareValue;
+        return {
+          id: grant.id,
+          label: grant.label,
+          grantDate: grant.grantDate,
+          vestingStartDate: grant.vestingStartDate,
+          vestingSchedule: grant.vestingSchedule,
+          earlyExerciseAllowed: grant.earlyExerciseAllowed,
+          expirationDate: grant.expirationDate,
+          totalShares,
+          strikePrice,
+          vestedShares: vested,
+          unvestedShares,
+          exercisableShares,
+          exercisedShares,
+          ownedVestedShares,
+          ownedUnvestedShares,
+          outstandingVestedShares,
+          forfeitedShares,
+          isExerciseWindowExpired: expired,
+          exerciseCost,
+          exercisedShareValue,
+          optionIntrinsicValue,
+          totalValue,
+          intrinsicValue: optionIntrinsicValue,
+          exercises: grantExercises.map((exercise) => ({
+            id: exercise.id,
+            exerciseDate: exercise.exerciseDate,
+            shares: exercise.shares,
+            exercisePrice:
+              exercise.exercisePrice === null ? null : toNumber(exercise.exercisePrice),
+            fmvAtExercise:
+              exercise.fmvAtExercise === null ? null : toNumber(exercise.fmvAtExercise),
+            notes: exercise.notes,
+          })),
+        };
       });
-      const grantExercises = exercisesByGrant.get(grant.id) ?? [];
-      const exercisedShares = grantExercises.reduce((sum, exercise) => sum + exercise.shares, 0);
-      const ownedVestedShares = Math.min(exercisedShares, vestedShares);
-      const ownedUnvestedShares = Math.max(0, exercisedShares - vestedShares);
-      const unexercisedVestedShares = Math.max(0, vestedShares - exercisedShares);
-      const unvestedShares = Math.max(0, totalShares - vestedShares);
-      const exercisableShares = exerciseWindowExpired
-        ? 0
-        : grant.earlyExerciseAllowed && employerRelationship === "current"
-          ? Math.max(0, totalShares - exercisedShares)
-          : unexercisedVestedShares;
-      const outstandingVestedShares = exerciseWindowExpired ? 0 : unexercisedVestedShares;
-      const forfeitedShares =
-        employerRelationship === "former"
-          ? Math.max(0, totalShares - exercisedShares - outstandingVestedShares)
-          : 0;
-      const strikePrice = toNumber(grant.strikePrice);
-      const exerciseCost = grantExercises.reduce(
-        (sum, exercise) =>
-          sum +
-          exercise.shares *
-            (exercise.exercisePrice === null ? strikePrice : toNumber(exercise.exercisePrice)),
-        0,
-      );
-      const ownedUnvestedCost = ownedUnvestedShares * strikePrice;
-      const optionIntrinsicValue =
-        price === null ? 0 : outstandingVestedShares * Math.max(0, price - strikePrice);
-      const exercisedShareValue =
-        price === null ? ownedUnvestedCost : ownedVestedShares * price + ownedUnvestedCost;
-      const totalValue = optionIntrinsicValue + exercisedShareValue;
-      return {
-        id: grant.id,
-        label: grant.label,
-        grantDate: grant.grantDate,
-        vestingStartDate: grant.vestingStartDate,
-        vestingSchedule,
-        earlyExerciseAllowed: grant.earlyExerciseAllowed,
-        expirationDate: grant.expirationDate,
-        totalShares,
-        strikePrice,
-        vestedShares,
-        unvestedShares,
-        exercisableShares,
-        exercisedShares,
-        ownedVestedShares,
-        ownedUnvestedShares,
-        outstandingVestedShares,
-        forfeitedShares,
-        isExerciseWindowExpired: exerciseWindowExpired,
-        exerciseCost,
-        exercisedShareValue,
-        optionIntrinsicValue,
-        totalValue,
-        intrinsicValue: optionIntrinsicValue,
-        exercises: grantExercises.map((exercise) => ({
-          id: exercise.id,
-          exerciseDate: exercise.exerciseDate,
-          shares: exercise.shares,
-          exercisePrice: exercise.exercisePrice === null ? null : toNumber(exercise.exercisePrice),
-          fmvAtExercise: exercise.fmvAtExercise === null ? null : toNumber(exercise.fmvAtExercise),
-          notes: exercise.notes,
-        })),
-      };
-    });
     return {
       accountId: account.id,
       accountName: account.name,
@@ -264,20 +265,20 @@ export async function listIsoOptionCompensationForYear(
     (_, i) => `${year}-${String(i + 1).padStart(2, "0")}-01`,
   );
   const priorMonth = `${year - 1}-12-01`;
-  const summaries = await Promise.all([
-    listIsoOptionSummaries(householdId, monthEndFromMonth(priorMonth)),
-    ...months.map((month) => listIsoOptionSummaries(householdId, monthEndFromMonth(month))),
-  ]);
-  const latestAccounts = await listIsoOptionSummaries(
-    householdId,
-    new Date().toISOString().slice(0, 10),
-  );
-  const yearEndAccounts = summaries.at(-1) ?? [];
-  const priceByAccount = new Map(
-    latestAccounts.map(
-      (account) => [account.accountId, account.latestSharePrice ?? account.latestFmv] as const,
+  const today = new Date().toISOString().slice(0, 10);
+  const asOfDates = [priorMonth, ...months].map((month) => {
+    const end = monthEndFromMonth(month);
+    return end < today ? end : today;
+  });
+  const summariesByDate = new Map(
+    await Promise.all(
+      [...new Set(asOfDates)].map(
+        async (date) => [date, await listIsoOptionSummaries(householdId, date)] as const,
+      ),
     ),
   );
+  const summaries = asOfDates.map((date) => summariesByDate.get(date) ?? []);
+  const yearEndAccounts = summaries.at(-1) ?? [];
 
   const monthly: IsoOptionMonthlyCompensation[] = [];
   for (let i = 0; i < months.length; i++) {
@@ -287,7 +288,7 @@ export async function listIsoOptionCompensationForYear(
       previous.flatMap((account) => account.grants.map((grant) => [grant.id, grant] as const)),
     );
     const compensation = current.reduce((accountSum, account) => {
-      const price = priceByAccount.get(account.accountId) ?? null;
+      const price = account.latestSharePrice ?? account.latestFmv;
       if (price === null) return accountSum;
       return (
         accountSum +
@@ -359,68 +360,4 @@ function monthEndFromMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y!, m!, 0));
   return d.toISOString().slice(0, 10);
-}
-
-function normalizeVestingSchedule(value: unknown): {
-  type: "monthly" | "quarterly" | "annual";
-  durationMonths: number;
-  cliffMonths: number;
-} {
-  if (!value || typeof value !== "object") {
-    return { type: "monthly", durationMonths: 48, cliffMonths: 12 };
-  }
-  const record = value as Record<string, unknown>;
-  const type = record.type === "quarterly" || record.type === "annual" ? record.type : "monthly";
-  const durationMonths =
-    typeof record.durationMonths === "number" && record.durationMonths > 0
-      ? record.durationMonths
-      : 48;
-  const cliffMonths =
-    typeof record.cliffMonths === "number" && record.cliffMonths >= 0 ? record.cliffMonths : 12;
-  return { type, durationMonths, cliffMonths };
-}
-
-function vestedSharesForGrant({
-  totalShares,
-  vestingStartDate,
-  schedule,
-  asOf,
-}: {
-  totalShares: number;
-  vestingStartDate: string | null;
-  schedule: {
-    type: "monthly" | "quarterly" | "annual";
-    durationMonths: number;
-    cliffMonths: number;
-  };
-  asOf: string;
-}): number {
-  if (!vestingStartDate) return 0;
-  const start = new Date(`${vestingStartDate}T00:00:00Z`);
-  const end = new Date(`${asOf}T00:00:00Z`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0;
-  const elapsedMonths =
-    (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
-    (end.getUTCMonth() - start.getUTCMonth()) +
-    (end.getUTCDate() >= start.getUTCDate() ? 0 : -1);
-  if (elapsedMonths < schedule.cliffMonths) return 0;
-  const vestingMonths = Math.min(schedule.durationMonths, elapsedMonths);
-  const intervalMonths = schedule.type === "annual" ? 12 : schedule.type === "quarterly" ? 3 : 1;
-  const vestedIntervals = Math.floor(vestingMonths / intervalMonths);
-  const totalIntervals = Math.max(1, Math.ceil(schedule.durationMonths / intervalMonths));
-  return Math.min(totalShares, Math.floor((totalShares * vestedIntervals) / totalIntervals));
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function compareIsoDate(a: string, b: string): number {
-  return a.localeCompare(b);
-}
-
-function minIsoDate(a: string, b: string): string {
-  return compareIsoDate(a, b) <= 0 ? a : b;
 }
