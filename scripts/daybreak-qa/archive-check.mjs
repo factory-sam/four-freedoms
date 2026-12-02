@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { verifyIsoCalculations } from "./iso-calculations.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(path.join(root, "package.json"));
@@ -56,7 +57,7 @@ function query(fields,distinct,write){
   from(t){name=t._name;return q},
   innerJoin(t,on){joins.push([t._name,on,false]);return q},
   leftJoin(t,on){joins.push([t._name,on,true]);return q},
-  where(f){filter=f;return q},orderBy(...o){orders=o;return q},limit(n){limit=n;return q},
+  where(f){filter=f;return q},orderBy(...o){orders=o;return q},limit(n){limit=n;return q},for(){return q},
   groupBy(){grouped=true;return q},set(v){values=v;return q},values(v){values=v;return q},
   returning(f){fields=f;return q},onConflictDoUpdate(){return q},onConflictDoNothing(){return q},
   then(resolve,reject){try{
@@ -101,7 +102,7 @@ await esbuild.build({
       export * from "./lib/freedoms/financial-derived";
       export {computeMonthlyRollup} from "./lib/freedoms/financial-statements";
       export {getHouseholdFiPlan} from "./lib/freedoms/fi-plan-server";
-      export {archiveAccount,addIsoOptionValuation,addIsoOptionExercise} from "./app/(app)/[freedom]/_financial/accounts-actions";
+      export {archiveAccount,addIsoOptionValuation,addIsoOptionExercise,updateIsoOptionGrant} from "./app/(app)/[freedom]/_financial/accounts-actions";
       export {addTransaction,addTransfer} from "./app/(app)/[freedom]/_financial/cashflow-actions";
       export {setFiGoal,setGoalLinks} from "./app/(app)/[freedom]/_financial/goals-actions";
       export {seedNewMonth,saveMonthStatements} from "./app/(app)/[freedom]/_financial/statements-actions";
@@ -431,10 +432,11 @@ assert.equal(
   ).ok,
   true,
 );
+await verifyIsoCalculations({ api, state, householdId, account, form });
 console.log(
   JSON.stringify({
     passed: true,
     scope:
-      "Archive action, history, balances, snapshots, ISO summaries, ledger and input guards with disconnected ORM; not authenticated E2E",
+      "Archive action, financial history, ISO calculations and write guards with disconnected ORM; not authenticated E2E",
   }),
 );
